@@ -16,6 +16,12 @@ const DICT: Record<Lang, Record<string, string>> = {
     "empty":            "No tickets in this view.",
     "loading":          "Loading…",
 
+    "nav.overview":     "Overview",
+    "nav.tickets":      "Tickets",
+    "install.cta":      "Install app",
+    "overview.attention":"Your desk at a glance",
+    "overview.workload": "Open workload by category",
+
     "seg.toAccept":     "To Accept",
     "seg.inProgress":   "In Progress",
     "seg.reopened":     "Reopened",
@@ -78,6 +84,8 @@ const DICT: Record<Lang, Record<string, string>> = {
     "detail.details":   "Key details",
     "detail.timeline":  "Activity",
     "detail.attachments":"Original petition",
+    "detail.attachmentsTab":"Attachments",
+    "detail.noAttachments":"No attachments.",
     "detail.proofs":    "Resolution proofs",
     "detail.noEvents":  "No activity yet.",
     "detail.showTa":    "தமிழ்",
@@ -124,6 +132,12 @@ const DICT: Record<Lang, Record<string, string>> = {
     "search":           "டிக்கெட் #, பெயர், கைபேசி, தலைப்பு தேடு…",
     "empty":            "இந்தப் பார்வையில் டிக்கெட்டுகள் இல்லை.",
     "loading":          "ஏற்றுகிறது…",
+
+    "nav.overview":     "மேலோட்டம்",
+    "nav.tickets":      "டிக்கெட்டுகள்",
+    "install.cta":      "செயலியை நிறுவு",
+    "overview.attention":"உங்கள் மேசை ஒரு பார்வையில்",
+    "overview.workload": "வகை வாரியான திறந்த பணிச்சுமை",
 
     "seg.toAccept":     "ஏற்க வேண்டியவை",
     "seg.inProgress":   "நடைபெறுகிறது",
@@ -187,6 +201,8 @@ const DICT: Record<Lang, Record<string, string>> = {
     "detail.details":   "முக்கிய விவரங்கள்",
     "detail.timeline":  "செயல்பாடு",
     "detail.attachments":"அசல் மனு",
+    "detail.attachmentsTab":"இணைப்புகள்",
+    "detail.noAttachments":"இணைப்புகள் இல்லை.",
     "detail.proofs":    "தீர்வு ஆதாரங்கள்",
     "detail.noEvents":  "இதுவரை செயல்பாடு எதுவும் இல்லை.",
     "detail.showTa":    "தமிழ்",

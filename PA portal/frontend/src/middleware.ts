@@ -29,6 +29,10 @@ export function middleware(req: NextRequest) {
     // API calls proxy straight to the backend, which enforces its own auth (401).
     // Never page-redirect them, or fetch() gets login HTML instead of JSON.
     if (pathname.startsWith("/department/api")) return NextResponse.next();
+    // PWA static assets (manifest.json, sw.js, icon-*.png) — anything with a
+    // file extension under /department — must load without a session, or the
+    // service worker + install manifest 302 to login and the PWA never boots.
+    if (/\.[a-z0-9]+$/i.test(pathname)) return NextResponse.next();
     const deptSession = req.cookies.get("dept_session");
     if (pathname === "/department/login") {
       if (deptSession) {
@@ -37,8 +41,10 @@ export function middleware(req: NextRequest) {
       return NextResponse.next();
     }
     if (deptSession) return NextResponse.next();
-    // Unified sign-in lives at /login now.
-    const url = req.nextUrl.clone(); url.pathname = "/login"; return NextResponse.redirect(url);
+    // In-scope login keeps the installed PWA inside its /department/ scope —
+    // launching to /login (out of scope) would kick iOS standalone mode back
+    // into Safari. The unified /login still works for web sign-in.
+    const url = req.nextUrl.clone(); url.pathname = "/department/login"; return NextResponse.redirect(url);
   }
 
   // ── Crowd Management PWA: its own cookie (display_session) + login page ────────

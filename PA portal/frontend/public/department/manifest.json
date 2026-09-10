@@ -1,0 +1,17 @@
+{
+  "name": "Manu — Department Desk",
+  "short_name": "Dept Desk",
+  "description": "Accept, work, forward and resolve the petitions routed to your department.",
+  "start_url": "/department/",
+  "scope": "/department/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14233F",
+  "theme_color": "#14233F",
+  "lang": "en",
+  "icons": [
+    { "src": "/department/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/department/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/department/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

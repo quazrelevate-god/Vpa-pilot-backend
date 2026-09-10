@@ -1,26 +1,31 @@
 "use client";
 
 /**
- * Department workspace — the one page a department team lives in.
+ * Department Desk — one route, two layouts.
  *
- * Composition:
- *   DeptTopBar      · sticky top with dept name + language toggle + sign out
- *   KpiHero         · 4-card summary: To Accept / In Progress / Resolved this week / SLA breached
- *   TicketList      · segmented tabs + search + priority chips + rich rows
- *   TicketDetail    · slide-in drawer with overview, summary (En/Ta), attachments,
- *                     timeline, and a state-dependent action bar
+ *   Desktop (lg+, ≥1024px)  · the original full-width workspace: DeptTopBar +
+ *                             a table ticket list beside a KPI sidebar, and a
+ *                             wide slide-in detail drawer. No bottom nav, no
+ *                             view split — power-user density.
+ *   Phone / tablet (<1024px)· installable PWA: Overview / Tickets bottom-nav
+ *                             views, card rows, full-screen detail drawer.
  *
- * Auto-refreshes every 30s. All data is fetched through the typed api.ts client;
- * SLA + resolved-this-week are computed client-side from the raw ticket list.
+ * Both share ALL data + state below; only the presentation differs. SLA +
+ * resolved-this-week are derived client-side; auto-refresh every 30s (paused
+ * while a drawer is open).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import DeptTopBar from "./_components/DeptTopBar";
-import KpiHero from "./_components/KpiHero";
+import BottomNav, { type DeptView } from "./_components/BottomNav";
+import OverviewScreen from "./_components/OverviewScreen";
 import TicketList from "./_components/TicketList";
 import TicketDetail from "./_components/TicketDetail";
+import DesktopTicketList from "./_components/DesktopTicketList";
+import DesktopTicketDetail from "./_components/DesktopTicketDetail";
+import KpiHero from "./_components/KpiHero";
 import {
   fetchSession, listTickets, fetchCounts, fetchTicket,
   fetchDepartments, logout, slaFor,
@@ -29,12 +34,29 @@ import {
 
 const REFRESH_MS = 30_000;
 
+/** true = desktop workspace (≥1024px); false = phone/tablet PWA; null until
+ *  measured on the client. */
+function useIsDesktop(): boolean | null {
+  const [isDesktop, setIsDesktop] = useState<boolean | null>(null);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const on = () => setIsDesktop(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return isDesktop;
+}
+
 export default function DepartmentPage() {
   const router = useRouter();
+  const isDesktop = useIsDesktop();
 
+  const [ready, setReady]         = useState(false);
   const [label, setLabel]         = useState("");
   const [myDept, setMyDept]       = useState("");
-  // Default landing is In Progress — that's the desk's live work.
+  const [view, setView]           = useState<DeptView>("overview");
+  // Default ticket segment is In Progress — the desk's live work.
   const [seg, setSeg]             = useState("in_progress");
   const [tickets, setTickets]     = useState<DeptTicket[]>([]);
   const [allTickets, setAllTickets] = useState<DeptTicket[]>([]);
@@ -46,7 +68,7 @@ export default function DepartmentPage() {
   const [query, setQuery]         = useState("");
   const [priority, setPriority]   = useState("");
 
-  // Bootstrap session + departments + first fetch.
+  // Bootstrap session + departments.
   useEffect(() => {
     const ac = new AbortController();
     (async () => {
@@ -54,6 +76,7 @@ export default function DepartmentPage() {
       if (!sess) { router.replace("/department/login"); return; }
       setLabel(sess.label);
       setMyDept(sess.department);
+      setReady(true);
       try {
         setDepartments(await fetchDepartments());
       } catch { /* fine — Forward will just show empty */ }
@@ -68,9 +91,7 @@ export default function DepartmentPage() {
       const [rows, cts, allRows] = await Promise.all([
         listTickets(seg),
         fetchCounts(),
-        // Also pull EVERYTHING so KPI hero can compute SLA breached + resolved this week
-        // across statuses. The endpoint is server-scoped to the dept so scope is right.
-        listTickets(""),
+        listTickets(""),   // everything, for SLA-breached + resolved-this-week + workload
       ]);
       setTickets(rows);
       setCounts(cts);
@@ -83,20 +104,17 @@ export default function DepartmentPage() {
     }
   }, [seg]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (ready) load(); }, [ready, load]);
 
-  // Live-refresh every 30 seconds; skip while a drawer is open so the user
-  // doesn't get their action stolen by a re-render.
   useEffect(() => {
-    if (detail) return;
+    if (!ready || detail) return;
     const id = setInterval(() => load(true), REFRESH_MS);
     return () => clearInterval(id);
-  }, [detail, load]);
+  }, [ready, detail, load]);
 
   const open = async (id: number) => {
     try {
-      const d = await fetchTicket(id);
-      setDetail(d);
+      setDetail(await fetchTicket(id));
     } catch (e) {
       toast.error("Couldn't load ticket", { description: (e as Error).message });
     }
@@ -104,51 +122,101 @@ export default function DepartmentPage() {
 
   const doLogout = async () => {
     await logout();
-    router.push("/department/login");
+    router.replace("/department/login");
   };
 
   const jumpFromKpi = (segment: string) => {
     if (segment === "__breached") {
-      // No dedicated tab for SLA-breached — they live inside To Accept and
-      // In Progress. Reset filters so the row sort (breached-first) surfaces
-      // them at the top of whatever the user is currently on.
-      setPriority("");
-      setQuery("");
+      setPriority(""); setQuery("");
+      if (!isDesktop) setView("tickets");
       toast.info("Breached tickets are at the top of your list.");
       return;
     }
     setSeg(segment);
-    setPriority("");
-    setQuery("");
+    setPriority(""); setQuery("");
+    if (!isDesktop) setView("tickets");
   };
 
-  // Sort: SLA-breached at top when we're on the KPI-driven "all" view, else by
-  // created_at desc. Small QoL — the user probably wants urgent stuff first.
+  // Sort breached-first, then newest-first.
   const sorted = useMemo(() => {
     return [...tickets].sort((a, b) => {
-      const sa = slaFor(a.created_at, a.priority);
-      const sb = slaFor(b.created_at, b.priority);
-      const aBreached = sa?.breached ? 1 : 0;
-      const bBreached = sb?.breached ? 1 : 0;
+      const aBreached = slaFor(a.created_at, a.priority)?.breached ? 1 : 0;
+      const bBreached = slaFor(b.created_at, b.priority)?.breached ? 1 : 0;
       if (aBreached !== bBreached) return bBreached - aBreached;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
   }, [tickets]);
 
+  const toAccept = counts.assigned ?? counts.awaiting_department ?? 0;
+
+  // Wait for both the session AND the breakpoint measurement so we never
+  // flash the wrong layout.
+  if (!ready || isDesktop === null) {
+    return (
+      <div className="grid min-h-0 flex-1 place-items-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+      </div>
+    );
+  }
+
+  const topBar = (
+    <DeptTopBar label={label} onRefresh={() => load(true)} refreshing={refreshing} onSignOut={doLogout} />
+  );
+
+  // ── Desktop (≥1024px): original full-width workspace ────────────────────────
+  if (isDesktop) {
+    return (
+      <>
+        {topBar}
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <div className="flex h-full flex-col gap-4 px-5 py-4 sm:px-6">
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
+              <div className="min-h-0 min-w-0">
+                <DesktopTicketList
+                  rows={sorted}
+                  loading={loading}
+                  segment={seg}
+                  counts={counts}
+                  onOpen={open}
+                  onSegmentChange={(s) => { setSeg(s); setPriority(""); setQuery(""); }}
+                  query={query}
+                  onQuery={setQuery}
+                  priority={priority}
+                  onPriority={setPriority}
+                />
+              </div>
+              <aside className="min-h-0 space-y-3 overflow-auto">
+                <KpiHero counts={counts} allTickets={allTickets} onJump={jumpFromKpi} activeSeg={seg} />
+              </aside>
+            </div>
+          </div>
+        </main>
+
+        {detail && (
+          <DesktopTicketDetail
+            detail={detail}
+            departments={departments}
+            myDept={myDept}
+            onClose={() => setDetail(null)}
+            onDone={() => { setDetail(null); load(); }}
+          />
+        )}
+      </>
+    );
+  }
+
+  // ── Phone / tablet (<1024px): installable PWA ───────────────────────────────
   return (
     <>
-      <DeptTopBar
-        label={label}
-        onRefresh={() => load(true)}
-        refreshing={refreshing}
-        onSignOut={doLogout}
-      />
+      <div className="flex h-full w-full flex-col overflow-hidden">
+        {topBar}
 
-      <main className="min-h-0 flex-1 overflow-hidden">
-        <div className="flex h-full flex-col gap-4 px-5 py-4 sm:px-6">
-          {/* Ticket list (left, scrolls) + KPI cards (right) */}
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
-            <div className="min-h-0 min-w-0">
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {view === "overview" && (
+            <OverviewScreen counts={counts} allTickets={allTickets} onJump={jumpFromKpi} />
+          )}
+          {view === "tickets" && (
+            <div className="flex min-h-0 flex-1 flex-col px-4 py-3 sm:px-6">
               <TicketList
                 rows={sorted}
                 loading={loading}
@@ -162,17 +230,11 @@ export default function DepartmentPage() {
                 onPriority={setPriority}
               />
             </div>
-            <aside className="min-h-0 space-y-3 overflow-auto">
-              <KpiHero
-                counts={counts}
-                allTickets={allTickets}
-                onJump={jumpFromKpi}
-                activeSeg={seg}
-              />
-            </aside>
-          </div>
-        </div>
-      </main>
+          )}
+        </main>
+
+        <BottomNav view={view} toAccept={toAccept} onChange={setView} />
+      </div>
 
       {detail && (
         <TicketDetail

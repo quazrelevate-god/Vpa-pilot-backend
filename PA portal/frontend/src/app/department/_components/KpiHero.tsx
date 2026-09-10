@@ -46,6 +46,8 @@ export default function KpiHero({ counts, allTickets, onJump, activeSeg }: Props
   ];
 
   return (
+    // 2-up on phone/tablet (mobile Overview screen), 1-up stacked inside the
+    // 320px desktop sidebar (lg+). Works for both consumers.
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
       {items.map((it) => {
         const active = activeSeg === it.key;

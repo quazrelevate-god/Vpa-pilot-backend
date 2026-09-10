@@ -3,10 +3,10 @@
 import { useState, useRef, type ChangeEvent } from "react";
 import { toast } from "sonner";
 import {
-  X, Hash, User, Phone, Flag, Building2, Landmark, ShieldCheck, CalendarClock,
+  X, Hash, User, Phone, Landmark, ShieldCheck, CalendarClock,
   Check, Forward, Send, Loader2, Paperclip, CheckCircle2, MessageSquare, UserCheck,
   GitBranch, Sparkles, FileSignature, Inbox, ArrowRight, RotateCcw,
-  Image as ImageIcon, FileCheck2, ClipboardList, Tag, BarChart3,
+  ClipboardList, Tag, BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -76,28 +76,41 @@ export default function TicketDetail({ detail, departments, myDept, onClose, onD
   });
   const petitionAtt = detail.attachments.filter((a) => a.kind !== "resolution").map(toGallery);
   const resAtt      = detail.attachments.filter((a) => a.kind === "resolution").map(toGallery);
+  const attachCount = petitionAtt.length + resAtt.length;
+
+  const tabTrigger =
+    "rounded-md px-3 font-semibold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-brand data-[state=active]:shadow-card";
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onClick={onClose}>
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true">
+      {/* Backdrop */}
+      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
+
+      {/* Panel — `absolute inset-0` inside the fixed layer pins its height to
+          the viewport unambiguously (no dependency on a flex parent stretch),
+          and CSS grid (auto header · 1fr body · auto action bar) drives the
+          fill-and-scroll. `minmax(0,1fr)` is the reliable grid equivalent of
+          flex-1 + min-h-0 — this is what the nested-flex version couldn't get
+          right. */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-[1500px] flex-col bg-background shadow-card-lg sm:max-w-[97vw] lg:max-w-[1500px]"
+        className="absolute inset-0 mx-auto grid h-full max-w-[720px] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden bg-background shadow-card-lg"
       >
         {/* Header */}
-        <div className="flex items-start gap-3 border-b border-border bg-card px-6 py-4">
+        <div className="flex items-start gap-3 border-b border-border bg-card px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:px-6">
           <div className="min-w-0 flex-1">
-            <h2 className="text-xl font-bold leading-snug tracking-tight text-foreground">
+            <h2 className="line-clamp-2 text-[17px] font-bold leading-snug tracking-tight text-foreground sm:text-xl">
               {detail.citizen_ask || "Petition"}
             </h2>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="font-mono text-base font-semibold text-brand">{detail.ticket_number}</span>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[13px] font-semibold text-brand sm:text-base">{detail.ticket_number}</span>
               <StatusDot label={STATUS_LABEL[detail.status] ?? detail.status} tone={statusTone(detail.status)} />
               {detail.priority && (
                 <StatusDot label={<span className="uppercase tracking-wide">{detail.priority}</span>} tone={priorityTone(detail.priority)} />
               )}
               {detail.category_label && <StatusDot label={detail.category_label} tone="slate" />}
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted-foreground">
               <User className="h-3 w-3" />
               <span className="font-semibold text-foreground/70">{detail.citizen_name}</span>
               <span>·</span>
@@ -113,82 +126,106 @@ export default function TicketDetail({ detail, departments, myDept, onClose, onD
             className="hidden"
             onChange={handleAttach}
           />
-          <Button variant="outline" size="sm" disabled={attaching} className="flex-shrink-0" onClick={() => attachRef.current?.click()}>
-            <Paperclip className="mr-1.5 h-4 w-4" /> {t("attach.cta")}
-          </Button>
+          {/* Attach lives in the header (icon-only on phones, icon+label on
+              sm+) so it's always reachable, not buried under the preview. */}
+          <button
+            onClick={() => attachRef.current?.click()}
+            disabled={attaching}
+            aria-label={t("attach.cta")}
+            title={t("attach.cta")}
+            className="inline-flex h-9 w-9 flex-shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 sm:w-auto sm:px-3 sm:text-sm sm:font-semibold"
+          >
+            {attaching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
+            <span className="hidden sm:inline">{t("attach.cta")}</span>
+          </button>
           <button
             onClick={onClose}
-            className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Close"
+            className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Body — two-pane: uploads preview (left) + tabs (right) */}
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-          {/* Preview pane */}
-          <aside className="flex min-h-0 flex-shrink-0 flex-col border-b border-border bg-muted/30 p-5 lg:w-[54%] lg:border-b-0 lg:border-r">
-            <div className="min-h-0 flex-1">
-              <InlineAttachmentPreview
-                sections={[
-                  { label: t("detail.attachments"), attachments: petitionAtt, tone: "brand" },
-                  ...(resAtt.length > 0
-                    ? [{ label: t("detail.proofs"), attachments: resAtt, tone: "success" as const }]
-                    : []),
-                ]}
-              />
-            </div>
-          </aside>
-
-          {/* Right — tabs + action bar */}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-              <div className="border-b border-border bg-card px-6 pt-3">
-                <TabsList className="gap-1 bg-muted p-1">
-                  <TabsTrigger
-                    value="details"
-                    className="rounded-md px-3 font-semibold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-brand data-[state=active]:shadow-card"
-                  >
-                    {t("detail.overview")}
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="activity"
-                    className="rounded-md px-3 font-semibold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-brand data-[state=active]:shadow-card"
-                  >
-                    {t("detail.timeline")}
-                    {detail.events.length > 0 && (
-                      <span className="ml-1.5 rounded-full bg-background px-1.5 text-[10px] font-bold text-muted-foreground">{detail.events.length}</span>
-                    )}
-                  </TabsTrigger>
-                </TabsList>
-              </div>
-
-              {/* Details */}
-              <TabsContent value="details" className="m-0 min-h-0 flex-1 overflow-y-auto">
-                <div className="space-y-4 p-6">
-                  <OverviewSection detail={detail} />
-                  <SummarySection detail={detail} showTa={lang === "ta"} />
-                  {detail.resolution_notes && (
-                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                      <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">{t("detail.proofs")}</div>
-                      <p className="whitespace-pre-wrap text-sm text-emerald-900">{detail.resolution_notes}</p>
-                    </div>
-                  )}
-                </div>
-              </TabsContent>
-
-              {/* Activity */}
-              <TabsContent value="activity" className="m-0 min-h-0 flex-1 overflow-y-auto">
-                <div className="p-6">
-                  <Timeline detail={detail} />
-                </div>
-              </TabsContent>
-            </Tabs>
-
-            {/* Action bar */}
-            <ActionBar detail={detail} departments={departments} myDept={myDept} onDone={onDone} />
+        {/* Tabs — nested grid: auto tab-strip + 1fr scroll region. The tab
+            strip stays pinned; ONE scroll region below holds the active tab's
+            content (Radix unmounts the inactive ones). */}
+        <Tabs value={tab} onValueChange={setTab} className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
+          <div className="border-b border-border bg-card px-4 pt-2.5 sm:px-6">
+            <TabsList className="gap-1 bg-muted p-1">
+              <TabsTrigger value="details" className={tabTrigger}>{t("detail.overview")}</TabsTrigger>
+              <TabsTrigger value="attachments" className={tabTrigger}>
+                {t("detail.attachmentsTab")}
+                {attachCount > 0 && (
+                  <span className="ml-1.5 rounded-full bg-background px-1.5 text-[10px] font-bold text-muted-foreground">{attachCount}</span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="activity" className={tabTrigger}>
+                {t("detail.timeline")}
+                {detail.events.length > 0 && (
+                  <span className="ml-1.5 rounded-full bg-background px-1.5 text-[10px] font-bold text-muted-foreground">{detail.events.length}</span>
+                )}
+              </TabsTrigger>
+            </TabsList>
           </div>
-        </div>
+
+          {/* The single scroll region. Tall tabs (Overview/Activity) scroll
+              here; the Attachments tab fills it exactly (h-full) so its own
+              preview area handles overflow. */}
+          <div className="min-h-0 overflow-y-auto overscroll-none">
+            {/* Details */}
+            <TabsContent value="details" className="m-0">
+              <div className="space-y-4 p-4 sm:p-6">
+                <OverviewSection detail={detail} />
+                <SummarySection detail={detail} showTa={lang === "ta"} />
+                {detail.resolution_notes && (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                    <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">{t("detail.proofs")}</div>
+                    <p className="whitespace-pre-wrap text-sm text-emerald-900">{detail.resolution_notes}</p>
+                  </div>
+                )}
+              </div>
+            </TabsContent>
+
+            {/* Attachments — fills the scroll region so the preview grows with
+                the screen. NOTE: the TabsContent itself stays a plain block
+                (`h-full`, no `flex`) so Radix's `hidden` attribute still wins
+                (`[hidden]{display:none}`); a `flex`/`grid` utility here would
+                override that and leave this panel occupying `h-full` even
+                while inactive — which reserved dead space in the shared scroll
+                region on the Overview/Activity tabs. The flex fill lives on the
+                inner wrapper instead. */}
+            <TabsContent value="attachments" className="m-0 h-full p-4 sm:p-6">
+              <div className="flex h-full flex-col">
+                {attachCount === 0 ? (
+                  <div className="grid flex-1 place-items-center text-center text-sm text-muted-foreground">
+                    {t("detail.noAttachments")}
+                  </div>
+                ) : (
+                  <InlineAttachmentPreview
+                    className="min-h-0 flex-1"
+                    sections={[
+                      { label: t("detail.attachments"), attachments: petitionAtt, tone: "brand" },
+                      ...(resAtt.length > 0
+                        ? [{ label: t("detail.proofs"), attachments: resAtt, tone: "success" as const }]
+                        : []),
+                    ]}
+                  />
+                )}
+              </div>
+            </TabsContent>
+
+            {/* Activity */}
+            <TabsContent value="activity" className="m-0">
+              <div className="p-4 sm:p-6">
+                <Timeline detail={detail} />
+              </div>
+            </TabsContent>
+          </div>
+        </Tabs>
+
+        {/* Action bar */}
+        <ActionBar detail={detail} departments={departments} myDept={myDept} onDone={onDone} />
       </div>
     </div>
   );
@@ -277,7 +314,7 @@ function SummarySection({ detail, showTa }: { detail: DeptTicketDetail; showTa: 
 // ── Timeline ────────────────────────────────────────────────────────────────
 const EVENT_ICON: Record<string, React.ElementType> = {
   created: FileSignature, petition_submitted: Inbox, ai_summarised: Sparkles,
-  routed_to_department: Building2, department_accepted: UserCheck,
+  routed_to_department: Landmark, department_accepted: UserCheck,
   department_forwarded: ArrowRight, progress_update: Send, resolved: CheckCircle2,
   closed: ShieldCheck, reopened: RotateCcw, forwarded_to_dept: ArrowRight,
   status_changed: GitBranch, comment_added: MessageSquare,
@@ -345,10 +382,13 @@ function ActionBar({
   const s = detail.status;
   const ownedByOther = detail.department !== myDept;
 
+  // Safe-area pad so the action bar clears the iOS home indicator.
+  const barCls = "shrink-0 border-t border-border bg-card px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6";
+
   if (ownedByOther) {
     const currentDept = departments.find((d) => d.key === detail.department)?.label ?? detail.department ?? "another department";
     return (
-      <div className="border-t border-border bg-card px-6 py-4">
+      <div className={barCls}>
         <div className="flex items-start gap-3 rounded-xl border border-dashed border-border bg-muted/30 p-4">
           <ArrowRight className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
           <div className="text-sm text-muted-foreground">
@@ -373,7 +413,7 @@ function ActionBar({
   }
 
   return (
-    <div className="border-t border-border bg-card px-6 py-4">
+    <div className={barCls}>
       {mode === "" && (
         <>
           {(s === "assigned" || s === "awaiting_department") && (
@@ -496,7 +536,7 @@ function ProgressForm({
     <div className="space-y-3">
       <div className="space-y-1.5">
         <Label>{t("form.note")}</Label>
-        <Textarea rows={6} value={note} onChange={(e) => setNote(e.target.value)} />
+        <Textarea rows={5} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
