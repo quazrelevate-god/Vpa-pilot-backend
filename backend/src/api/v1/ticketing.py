@@ -91,19 +91,25 @@ async def _dept_authorize_file(
     The route delegated straight to serve_stored_file with no ownership
     check at all.
 
-    Now: mirrors dashboard._authorize_file_access but scopes strictly to the
-    caller's own department key. Dept users only ever legitimately need:
-      - attachments/…      on an Appointment whose Ticket is routed to
-                           their dept
-      - ticket_attachments/… on a Ticket routed to their dept
-      - ai_uploads/…       on an AiUpload approved into a Ticket routed
-                           to their dept (the citizen's original PDF /
-                           image / audio — AiUpload.storage_url doesn't
-                           get relocated on approve, so the drawer's
-                           preview URL still points at the ai_uploads/
-                           key even after routing to a department)
-    Every other namespace (proposals/, associations/) 403s — dept
-    accounts don't have a UI surface for them and never should.
+    Now: scoped strictly to the caller's own department key. A file is
+    served only if it is ATTACHED to a ticket routed to that department,
+    by any of the three links the dept drawer surfaces:
+      1. AppointmentAttachment -> Appointment -> Ticket (the citizen's
+         original petition). The key can live under ANY namespace:
+         attachments/ (QR / walk-in), ai_uploads/ (AI upload — the key is
+         not relocated on approve), associations/ (Association Review
+         "Create Ticket" copies the association docs across as-is).
+      2. TicketAttachment -> Ticket (resolution proofs / dept uploads).
+      3. AiUpload.ticket_id -> Ticket (provenance link for AI uploads).
+
+    Authorizing by the attachment row — not by the key's folder prefix —
+    is what fixes the 403 on petitions that came in via AI upload (whose
+    AiUpload.ticket_id was never stamped) or via Association Review
+    (associations/ keys were blanket-denied). It stays fail-closed: a key
+    that isn't attached to one of the caller's tickets (another dept's
+    file, an unapproved AI upload, a proposal PDF) still 403s, and the
+    joins mean a key shared by several appointments is allowed if ANY of
+    them is the caller's — the old .limit(1) lookup could pick the wrong one.
     """
     from sqlalchemy import func
     from src.models.appointment_models import AppointmentAttachment
@@ -112,57 +118,34 @@ async def _dept_authorize_file(
 
     _deny = HTTPException(status_code=403, detail="Not authorized to access this file.")
 
-    if file_path.startswith("attachments/"):
-        appt_id = (await db.execute(
-            select(AppointmentAttachment.appointment_id)
-            .where(AppointmentAttachment.storage_url == file_path)
-            .limit(1)
-        )).scalar_one_or_none()
-        if appt_id is None:
-            raise _deny
-        allowed = await db.scalar(
-            select(func.count(Ticket.id))
-            .where(Ticket.appointment_id == appt_id)
-            .where(Ticket.department == department)
-        )
-        if not allowed:
-            raise _deny
+    # 1. Petition file on an appointment whose ticket is in this dept.
+    if await db.scalar(
+        select(func.count(Ticket.id))
+        .join(AppointmentAttachment, AppointmentAttachment.appointment_id == Ticket.appointment_id)
+        .where(AppointmentAttachment.storage_url == file_path)
+        .where(Ticket.department == department)
+    ):
         return
 
-    if file_path.startswith("ticket_attachments/"):
-        ticket_id = (await db.execute(
-            select(TicketAttachment.ticket_id)
-            .where(TicketAttachment.storage_url == file_path)
-            .limit(1)
-        )).scalar_one_or_none()
-        if ticket_id is None:
-            raise _deny
-        t = await db.get(Ticket, ticket_id)
-        if t is None or t.department != department:
-            raise _deny
+    # 2. File uploaded onto a ticket in this dept.
+    if await db.scalar(
+        select(func.count(Ticket.id))
+        .join(TicketAttachment, TicketAttachment.ticket_id == Ticket.id)
+        .where(TicketAttachment.storage_url == file_path)
+        .where(Ticket.department == department)
+    ):
         return
 
-    if file_path.startswith("ai_uploads/"):
-        # AiUpload gets a ticket_id set only when a PA approves it into a
-        # Ticket (see ai_upload_service.move_to_petition / dashboard_service
-        # approval path). Rows still at AWAITING_REVIEW / DISMISSED have
-        # ticket_id = NULL — those are PA-only and must remain a 403 for
-        # dept accounts. scalar_one_or_none() collapses "no such row" and
-        # "row exists with ticket_id NULL" to None — both correctly deny.
-        ticket_id = (await db.execute(
-            select(AiUpload.ticket_id)
-            .where(AiUpload.storage_url == file_path)
-            .limit(1)
-        )).scalar_one_or_none()
-        if ticket_id is None:
-            raise _deny
-        t = await db.get(Ticket, ticket_id)
-        if t is None or t.department != department:
-            raise _deny
+    # 3. AI upload approved into a ticket in this dept. Rows still at
+    #    AWAITING_REVIEW / DISMISSED have ticket_id NULL, so the join drops them.
+    if await db.scalar(
+        select(func.count(Ticket.id))
+        .join(AiUpload, AiUpload.ticket_id == Ticket.id)
+        .where(AiUpload.storage_url == file_path)
+        .where(Ticket.department == department)
+    ):
         return
 
-    # Fail-closed on every other namespace — dept has no UI for proposals/
-    # associations/ and must never be able to enumerate them.
     raise _deny
 
 
