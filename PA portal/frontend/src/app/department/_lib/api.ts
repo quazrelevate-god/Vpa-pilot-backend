@@ -21,6 +21,8 @@ export interface DeptTicket {
   created_at: string;
   accepted_at: string | null;
   resolved_at: string | null;
+  /** Latest progress-update time (falls back to accepted_at). */
+  last_progress_at?: string | null;
   category?: string | null;
   category_label?: string | null;
 }

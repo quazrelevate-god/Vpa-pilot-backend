@@ -286,10 +286,16 @@ def _decode(v):
 
 
 def _ticket_row(t: Ticket, appt: Optional[Appointment], citizen: Optional[Citizen],
-                summary: Optional[GrievanceSummaryRecord]) -> dict:
+                summary: Optional[GrievanceSummaryRecord],
+                last_progress_at: Optional[datetime] = None) -> dict:
     # v2: name lives on the Citizen record only.
     name = _decode(citizen.encrypted_name) if citizen else "—"
     mobile = _decode(citizen.encrypted_mobile) if citizen else "—"
+    # Last progress activity, not Ticket.updated_at: a progress note that
+    # leaves the % unchanged writes only an Activity row (updated_at stays
+    # put), and updated_at also moves on PA-side edits. Falls back to the
+    # accept time so a just-accepted ticket still has a sortable stamp.
+    lp = last_progress_at or t.accepted_at
     return {
         "id": t.id,
         "ticket_number": t.ticket_number,
@@ -305,6 +311,7 @@ def _ticket_row(t: Ticket, appt: Optional[Appointment], citizen: Optional[Citize
         "created_at": utc_iso(t.created_at),
         "accepted_at": utc_iso(t.accepted_at) if t.accepted_at else None,
         "resolved_at": utc_iso(t.resolved_at) if t.resolved_at else None,
+        "last_progress_at": utc_iso(lp) if lp else None,
     }
 
 
@@ -351,10 +358,22 @@ async def list_for_department(db: AsyncSession, department: str,
             GrievanceSummaryRecord.is_latest == True,  # noqa: E712
         )
     )).scalars().all()}
+    # Latest progress_update per ticket — one grouped query for the page,
+    # not one per row. Drives the In Progress "recently updated first" sort.
+    ticket_ids = [t.id for t in tickets]
+    last_progress = dict((await db.execute(
+        select(Activity.ticket_id, func.max(Activity.created_at))
+        .where(
+            Activity.ticket_id.in_(ticket_ids),
+            Activity.action_type == TicketEventType.PROGRESS_UPDATE.value,
+        )
+        .group_by(Activity.ticket_id)
+    )).all())
     out = []
     for t in tickets:
         a = appts.get(t.appointment_id)
-        out.append(_ticket_row(t, a, a.citizen if a else None, summaries.get(t.appointment_id)))
+        out.append(_ticket_row(t, a, a.citizen if a else None, summaries.get(t.appointment_id),
+                               last_progress.get(t.id)))
     return out
 
 

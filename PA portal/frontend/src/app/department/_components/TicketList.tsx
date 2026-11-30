@@ -58,7 +58,18 @@ export default function TicketList({
   rows, loading, segment, counts, onOpen, onSegmentChange,
   query, onQuery, priority, onPriority,
 }: Props) {
-  const { t } = useDeptLang();
+  const { t, lang } = useDeptLang();
+
+  // "2h ago" / Tamil equivalent — Intl handles both locales natively.
+  const ago = (iso?: string | null): string => {
+    if (!iso) return "";
+    const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    const rtf = new Intl.RelativeTimeFormat(lang === "ta" ? "ta-IN" : "en-IN", { numeric: "auto", style: "short" });
+    if (Math.abs(mins) < 60) return rtf.format(-mins, "minute");
+    const hrs = Math.round(mins / 60);
+    if (Math.abs(hrs) < 24) return rtf.format(-hrs, "hour");
+    return rtf.format(-Math.round(hrs / 24), "day");
+  };
 
   const PAGE_SIZE = 8;
   const [page, setPage] = useState(1);
@@ -185,6 +196,11 @@ export default function TicketList({
                           <div className="h-full rounded-full bg-brand" style={{ width: `${Math.min(100, r.progress_pct)}%` }} />
                         </div>
                         <span className="font-mono text-[11px] font-bold text-brand">{r.progress_pct}%</span>
+                        {r.last_progress_at && (
+                          <span className="shrink-0 text-[11px] text-muted-foreground">
+                            · {t("col.updated")} {ago(r.last_progress_at)}
+                          </span>
+                        )}
                       </div>
                     )}
                   </button>

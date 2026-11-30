@@ -178,7 +178,9 @@ export default function DesktopTicketList({
               </thead>
               <tbody>
                 {paged.map((r) => {
-                  const updated = r.resolved_at ?? r.accepted_at ?? r.created_at;
+                  // last_progress_at keeps this column in step with the
+                  // In Progress sort (it already falls back to accepted_at).
+                  const updated = r.resolved_at ?? r.last_progress_at ?? r.accepted_at ?? r.created_at;
                   return (
                     <tr
                       key={r.id}

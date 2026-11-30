@@ -137,15 +137,22 @@ export default function DepartmentPage() {
     if (!isDesktop) setView("tickets");
   };
 
-  // Sort breached-first, then newest-first.
+  // Breached-first everywhere. Then: In Progress → most recently updated
+  // first (ties → higher %); every other segment → newest-created first.
   const sorted = useMemo(() => {
+    const ts = (v?: string | null) => (v ? new Date(v).getTime() : 0);
     return [...tickets].sort((a, b) => {
       const aBreached = slaFor(a.created_at, a.priority)?.breached ? 1 : 0;
       const bBreached = slaFor(b.created_at, b.priority)?.breached ? 1 : 0;
       if (aBreached !== bBreached) return bBreached - aBreached;
-      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      if (seg === "in_progress") {
+        const byUpdate = ts(b.last_progress_at) - ts(a.last_progress_at);
+        if (byUpdate !== 0) return byUpdate;
+        return (b.progress_pct ?? 0) - (a.progress_pct ?? 0);
+      }
+      return ts(b.created_at) - ts(a.created_at);
     });
-  }, [tickets]);
+  }, [tickets, seg]);
 
   const toAccept = counts.assigned ?? counts.awaiting_department ?? 0;
 
